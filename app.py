@@ -1,5 +1,6 @@
 import requests
 import streamlit as st
+import time
 
 # =============================
 # CONFIG
@@ -63,15 +64,34 @@ def goto_details(tmdb_id: int):
 # =============================
 # API HELPERS
 # =============================
-@st.cache_data(ttl=30)  # short cache for autocomplete
+@st.cache_data(ttl=30)
 def api_get_json(path: str, params: dict | None = None):
-    try:
-        r = requests.get(f"{API_BASE}{path}", params=params, timeout=25)
-        if r.status_code >= 400:
+
+    url = f"{API_BASE}{path}"
+
+    for attempt in range(2):      # Try 2 times
+
+        try:
+            r = requests.get(url, params=params, timeout=25)
+
+            # Success
+            if r.status_code < 400:
+                return r.json(), None
+
+            # Retry if backend is waking up
+            if r.status_code in (502, 503, 504) and attempt == 0:
+                time.sleep(5)
+                continue
+
             return None, f"HTTP {r.status_code}: {r.text[:300]}"
-        return r.json(), None
-    except Exception as e:
-        return None, f"Request failed: {e}"
+
+        except Exception as e:
+
+            if attempt == 0:
+                time.sleep(5)
+                continue
+
+            return None, f"Request failed: {e}"
 
 
 def poster_grid(cards, cols=6, key_prefix="grid"):
@@ -268,10 +288,10 @@ if st.session_state.view == "home":
 
     # HOME FEED MODE
     st.markdown(f"### 🏠 Home — {home_category.replace('_',' ').title()}")
-
-    home_cards, err = api_get_json(
-        "/home", params={"category": home_category, "limit": 24}
-    )
+    with st.spinner("Loading movies... (The server may take a few seconds to wake up)"):
+        home_cards, err = api_get_json(
+            "/home", params={"category": home_category, "limit": 24},
+        )
     if err or not home_cards:
         st.error(f"Home feed failed: {err or 'Unknown error'}")
         st.stop()
