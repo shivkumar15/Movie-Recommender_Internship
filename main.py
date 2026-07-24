@@ -9,6 +9,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from dotenv import load_dotenv
+from fastapi.responses import RedirectResponse
 
 
 # =========================
@@ -29,6 +30,10 @@ if not TMDB_API_KEY:
 # FASTAPI APP
 # =========================
 app = FastAPI(title="Movie Recommender API", version="3.0")
+
+@app.get("/", include_in_schema=False)
+def root():
+    return RedirectResponse(url="/docs")
 
 app.add_middleware(
     CORSMiddleware,
