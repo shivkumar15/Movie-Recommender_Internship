@@ -31,9 +31,14 @@ if not TMDB_API_KEY:
 # =========================
 app = FastAPI(title="Movie Recommender API", version="3.0")
 
-@app.get("/", include_in_schema=False)
+# @app.get("/", include_in_schema=False)
+# def root():
+#     return RedirectResponse(url="/docs")
+
+
+@app.get("/")
 def root():
-    return RedirectResponse(url="/docs")
+    return {"message": "THIS IS THE NEW ROOT"}
 
 app.add_middleware(
     CORSMiddleware,
