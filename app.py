@@ -66,32 +66,70 @@ def goto_details(tmdb_id: int):
 # =============================
 @st.cache_data(ttl=30)
 def api_get_json(path: str, params: dict | None = None):
+    """
+    Makes a single API request.
+    No retry logic here.
+    """
+    try:
+        r = requests.get(f"{API_BASE}{path}", params=params, timeout=25)
+
+        if r.status_code >= 400:
+            return None, f"HTTP {r.status_code}: {r.text[:300]}"
+
+        return r.json(), None
+
+    except Exception as e:
+        return None, f"Request failed: {e}"
+
+def api_get_json_with_retry(
+    path: str,
+    params: dict | None = None,
+    max_retries: int = 12,
+    retry_delay: int = 5,
+):
+    """
+    Retries only when the backend is temporarily unavailable
+    (Render cold start: 502/503/504).
+    """
 
     url = f"{API_BASE}{path}"
 
-    for attempt in range(2):      # Try 2 times
+    progress = st.empty()
+
+    for attempt in range(max_retries):
+
+        progress.info(
+            f"Starting backend server... "
+            f"Attempt {attempt + 1}/{max_retries}. "
+            "Please wait."
+        )
 
         try:
+
             r = requests.get(url, params=params, timeout=25)
 
-            # Success
             if r.status_code < 400:
+                progress.empty()
                 return r.json(), None
 
-            # Retry if backend is waking up
-            if r.status_code in (502, 503, 504) and attempt == 0:
-                time.sleep(5)
-                continue
+            # Retry only for temporary server errors
+            if r.status_code in (502, 503, 504):
 
+                if attempt < max_retries - 1:
+                    time.sleep(retry_delay)
+                    continue
+
+            progress.empty()
             return None, f"HTTP {r.status_code}: {r.text[:300]}"
 
-        except Exception as e:
+        except requests.exceptions.RequestException:
 
-            if attempt == 0:
-                time.sleep(5)
+            if attempt < max_retries - 1:
+                time.sleep(retry_delay)
                 continue
 
-            return None, f"Request failed: {e}"
+            progress.empty()
+            return None, "Unable to connect to backend."
 
 
 def poster_grid(cards, cols=6, key_prefix="grid"):
@@ -289,9 +327,16 @@ if st.session_state.view == "home":
     # HOME FEED MODE
     st.markdown(f"### 🏠 Home — {home_category.replace('_',' ').title()}")
     with st.spinner("Loading movies... (The server may take a few seconds to wake up)"):
-        home_cards, err = api_get_json(
-            "/home", params={"category": home_category, "limit": 24},
-        )
+        with st.spinner("Loading movies..."):
+            home_cards, err = api_get_json_with_retry(
+                "/home",
+                params={
+                    "category": home_category,
+                    "limit": 24,
+                },
+            )
+
+
     if err or not home_cards:
         st.error(f"Home feed failed: {err or 'Unknown error'}")
         st.stop()
